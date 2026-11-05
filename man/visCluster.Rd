@@ -184,9 +184,9 @@ default c(19,"orange","orange",1).}
 
 \item{lineSide}{the line annotation side, default "right".}
 
-\item{markGenes}{the gene names to be added on plot, default NULL.}
+\item{markGenes}{gene names to label, default NULL. Labels are drawn \emph{outside} the heatmap body with \code{ComplexHeatmap::anno_mark()} (connecting lines point to the matching rows). Use \code{showRowNames = TRUE} to print row names on the heatmap itself.}
 
-\item{markGenesSide}{the gene label side, default "right".}
+\item{markGenesSide}{which side of the heatmap the \code{markGenes} labels are placed on, "left" or "right", default "right". Applies to both \code{plotType = "heatmap"} and \code{plotType = "both"} (issue #172).}
 
 \item{genesGp}{gene labels graphics settings, default c('italic',10,NA).}
 

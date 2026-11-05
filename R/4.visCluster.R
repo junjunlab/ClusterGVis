@@ -75,8 +75,13 @@ globalVariables(
 #' @param addLine whether add line, default TRUE.
 #' @param lineSide the line annotation side, default "right".
 #'
-#' @param markGenes the gene names to be added on plot, default NULL.
-#' @param markGenesSide the gene label side, default "right".
+#' @param markGenes gene names to label, default NULL. Labels are drawn
+#'  *outside* the heatmap body with `ComplexHeatmap::anno_mark()` (connecting
+#'  lines point to the matching rows). Use `showRowNames = TRUE` to print row
+#'  names on the heatmap itself.
+#' @param markGenesSide which side of the heatmap the `markGenes` labels are
+#'  placed on, "left" or "right", default "right". Applies to both
+#'  `plotType = "heatmap"` and `plotType = "both"` (issue #172).
 #' @param genesGp gene labels graphics settings, default c('italic',10,NA).
 #' @param goCol the GO term text colors, default NULL.
 #' @param goSize the GO term text size(numeric or "pval"), default NULL.
@@ -814,10 +819,24 @@ visCluster <- function(object = NULL,
 
     # plot heatmap
     if (plotType == "heatmap") {
-      if (!is.null(rowAnnotationObj)) {
-        left_annotation_ht <- rowAnnotationObj
+      # markGenesSide now moves the gene labels to the requested side of the
+      # heatmap; the cluster block annotation stays on the right (issue #172).
+      if (identical(markGenesSide, "left") && !is.null(geneMark)) {
+        if (!is.null(rowAnnotationObj)) {
+          left_annotation_ht <- do.call(
+            ComplexHeatmap::rowAnnotation,
+            utils::modifyList(list(gene = geneMark), rowAnnotationObj)
+          )
+        } else {
+          left_annotation_ht <- ComplexHeatmap::rowAnnotation(gene = geneMark)
+        }
+        right_annotation <- ComplexHeatmap::rowAnnotation(cluster = anno.block)
       } else {
-        left_annotation_ht <- NULL
+        if (!is.null(rowAnnotationObj)) {
+          left_annotation_ht <- rowAnnotationObj
+        } else {
+          left_annotation_ht <- NULL
+        }
       }
 
       # draw HT
