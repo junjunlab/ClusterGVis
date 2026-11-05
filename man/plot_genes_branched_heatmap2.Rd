@@ -76,7 +76,8 @@ heatmap. Values smaller than this are set to the min.}
 rendering}
 
 \item{trend_formula}{A formula string specifying the model used in fitting
-the spline curve for each gene/feature.}
+the spline curve for each gene/feature. The default uses \code{VGAM::sm.ns()}; VGAM is attached temporarily when
+needed, so \code{library(VGAM)} is no longer required (see issue #174).}
 
 \item{return_heatmap}{Whether to return the pheatmap object to the user.}
 
@@ -110,7 +111,7 @@ that have similar lineage-dependent expression patterns.
 \examples{
 data("HSMM")
 library(pheatmap)
-library(VGAM)
+% VGAM is attached automatically when the formula uses sm.ns()
 
 # return plot
 plot_genes_branched_heatmap2(HSMM,

@@ -39,6 +39,43 @@ traverseTree <- function(g, starting_cell, end_cells) {
   ))
 }
 
+# monocle::genSmoothCurves() evaluates the trend formula in its own environment
+# chain (fit_model_helper -> as.formula), which never passes through the
+# ClusterGVis namespace. sm.ns() is therefore only visible when VGAM is
+# attached to the search path, even though VGAM is listed in Imports (#174).
+.attach_vgam_if_needed <- function(trend_formula) {
+  tf <- paste(deparse(trend_formula), collapse = " ")
+  if (!grepl("sm\\.ns", tf) || "package:VGAM" %in% search()) {
+    return(FALSE)
+  }
+  if (!requireNamespace("VGAM", quietly = TRUE)) {
+    stop("Package 'VGAM' is required for trend formulas using sm.ns(). ",
+         "Please install VGAM or supply a formula without sm.ns().",
+         call. = FALSE)
+  }
+  suppressPackageStartupMessages(base::attachNamespace("VGAM"))
+  TRUE
+}
+
+.detach_vgam_if_needed <- function(attached) {
+  if (isTRUE(attached) && "package:VGAM" %in% search()) {
+    detach("package:VGAM", unload = FALSE, character.only = TRUE)
+  }
+}
+
+# An all-NA curve matrix used to shrink into a zero-row heatmap and then into
+# a zero-length dist object, which made pheatmap fail with the obscure
+# "missing value where TRUE/FALSE needed". Fail early with a useful message.
+.check_smooth_curves <- function(x, trend_formula) {
+  if (is.null(x) || nrow(x) == 0 || all(is.na(x))) {
+    stop("Failed to fit expression curves with trend_formula = '",
+         paste(deparse(trend_formula), collapse = " "), "'. ",
+         "Check that all variables in the formula exist and that VGAM is ",
+         "available (see ?plot_pseudotime_heatmap2, issue #174).",
+         call. = FALSE)
+  }
+  invisible(NULL)
+}
 
 
 #' Plots a pseudotime-ordered, row-centered heatmap which is
@@ -75,7 +112,9 @@ traverseTree <- function(g, starting_cell, end_cells) {
 #' @param norm_method Determines how to transform expression values prior to
 #' rendering
 #' @param trend_formula A formula string specifying the model used in fitting
-#' the spline curve for each gene/feature.
+#' the spline curve for each gene/feature. The default uses `VGAM::sm.ns()`;
+#' VGAM is attached temporarily when needed, so `library(VGAM)` is no longer
+#' required (see issue #174).
 #' @param return_heatmap Whether to return the pheatmap object to the user.
 #' @param cores Number of cores to use when smoothing the expression
 #' curves shown
@@ -93,7 +132,7 @@ traverseTree <- function(g, starting_cell, end_cells) {
 #' @examples
 #' data("HSMM")
 #' library(pheatmap)
-#' library(VGAM)
+#' # VGAM is attached automatically when the formula uses sm.ns()
 #'
 #' # return plot
 #' plot_pseudotime_heatmap2(HSMM,
@@ -119,6 +158,11 @@ plot_pseudotime_heatmap2 <- function(cds_subset,
                                      trend_formula = "~sm.ns(Pseudotime, df=3)",
                                      return_heatmap = FALSE,
                                      cores = 1) {
+  # sm.ns() in the default trend formula is resolved by monocle in its own
+  # environment chain; attach VGAM for this call only (issue #174).
+  vgam_attached <- .attach_vgam_if_needed(trend_formula)
+  on.exit(.detach_vgam_if_needed(vgam_attached), add = TRUE)
+
   if (!requireNamespace("Biobase", quietly = TRUE)) {
     stop("Package 'Biobase' is required. Please install it.")
   }
@@ -142,6 +186,7 @@ plot_pseudotime_heatmap2 <- function(cds_subset,
       relative_expr = TRUE,
       new_data = newdata
     )
+    .check_smooth_curves(m, trend_formula)
 
 
     # remove genes with no expression in any condition
@@ -411,7 +456,9 @@ plot_pseudotime_heatmap2 <- function(cds_subset,
 #' @param norm_method Determines how to transform expression values prior to
 #' rendering
 #' @param trend_formula A formula string specifying the model used in fitting
-#' the spline curve for each gene/feature.
+#' the spline curve for each gene/feature. The default uses `VGAM::sm.ns()`;
+#' VGAM is attached temporarily when needed, so `library(VGAM)` is no longer
+#' required (see issue #174).
 #' @param return_heatmap Whether to return the pheatmap object to the user.
 #' @param cores Number of cores to use when smoothing the expression curves
 #' shown
@@ -430,7 +477,7 @@ plot_pseudotime_heatmap2 <- function(cds_subset,
 #' @examples
 #' data("HSMM")
 #' library(pheatmap)
-#' library(VGAM)
+#' # VGAM is attached automatically when the formula uses sm.ns()
 #'
 #' # return plot
 #' plot_genes_branched_heatmap2(HSMM,
@@ -466,6 +513,11 @@ plot_genes_branched_heatmap2 <- function(cds_subset = NULL,
                                          return_heatmap = FALSE,
                                          cores = 1,
                                          ...) {
+  # sm.ns() in the default trend formula is resolved by monocle in its own
+  # environment chain; attach VGAM for this call only (issue #174).
+  vgam_attached <- .attach_vgam_if_needed(trend_formula)
+  on.exit(.detach_vgam_if_needed(vgam_attached), add = TRUE)
+
   if (!requireNamespace("Biobase", quietly = TRUE)) {
     stop("Package 'Biobase' is required. Please install it.")
   }
@@ -516,6 +568,7 @@ plot_genes_branched_heatmap2 <- function(cds_subset = NULL,
       relative_expr = TRUE,
       new_data = rbind(newdataA, newdataB)
     )
+    .check_smooth_curves(BranchAB_exprs, trend_formula)
   } else {
     warning("Cannot find monocle 'monocle' is not installed.")
   }
