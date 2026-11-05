@@ -121,6 +121,11 @@ globalVariables(
 #'  default "anno_link".
 #' @param byKegg the KEGG term text box style("anno_link" or "anno_block"),
 #'  default "anno_link".
+#' @param termAnnoWidth maximum width of the GO term text box. Supply a
+#'  `grid::unit()` object (e.g. `grid::unit(16, "cm")`) to enable word
+#'  wrapping of long terms, or NULL (default) for automatic width.
+#' @param keggAnnoWidth maximum width of the KEGG term text box, same format
+#'  as `termAnnoWidth`, default NULL.
 #' @param wordWrap whether wrap the text, default TRUE.
 #' @param addNewLine whether add new line when text is long, default TRUE.
 #' @param clusterColumns whether cluster the columns, default FALSE.
@@ -128,7 +133,7 @@ globalVariables(
 #' @param gglist a list of ggplot object to annotate each cluster, default NULL.
 #' @param rowAnnotationObj Row annotation for heatmap, it is a
 #'  `ComplexHeatmap::rowAnnotation()` object
-#' when "markGenesSide" or ”lineSide“ is "right". Otherwise is a list of
+#' when "markGenesSide" or "lineSide" is "right". Otherwise is a list of
 #' named vectors.
 #'
 #' @param ... othe aruguments passed by Heatmap fuction.
@@ -182,6 +187,8 @@ visCluster <- function(object = NULL,
                        annoTermMside = "right",
                        # textbox fill and col
                        termAnnoArg = c("grey95", "grey50"),
+                       # max width of GO term text box (issue #175)
+                       termAnnoWidth = NULL,
                        addBar = FALSE,
                        barWidth = 8,
                        textbarPos = c(0.8, 0.8),
@@ -193,6 +200,8 @@ visCluster <- function(object = NULL,
                        annoKeggMside = "right",
                        # textbox fill and col
                        keggAnnoArg = c("grey95", "grey50"),
+                       # max width of KEGG term text box (issue #175)
+                       keggAnnoWidth = NULL,
                        addKeggBar = FALSE,
                        keggCol = NULL,
                        keggSize = NULL,
@@ -1171,27 +1180,45 @@ visCluster <- function(object = NULL,
 
           term.list <- term.list[subgroupAnno]
         } else {
-          align_to2 <- subgroup
-          term.list <- term.list
+          align_to2 <- split(seq_along(subgroup), subgroup)
         }
 
-        # textbox annotations
-        # if(addBar == TRUE){
-        #   box.side = "left"
-        # }else{
-        #   box.side = "right"
-        # }
+        # Only clusters with enriched terms are passed to anno_textbox()
+        # (issue #175): an empty cluster makes grid::unit() fail with
+        # "'x' and 'units' must have length > 0".
+        # Numeric term ids ("1", "2", ...) are accepted as well.
+        if (length(intersect(names(align_to2), names(term.list))) == 0) {
+          cand <- paste0("C", names(term.list))
+          if (length(cand) > 0 && all(cand %in% names(align_to2))) {
+            names(term.list) <- cand
+          }
+        }
+        keep_id <- intersect(names(align_to2), names(term.list))
 
-        textbox <- ComplexHeatmap::anno_textbox(
-          align_to2,
-          term.list,
-          word_wrap = wordWrap,
-          add_new_line = addNewLine,
-          side = annoTermMside,
-          background_gp = grid::gpar(fill = termAnnoArg[1],
-                                     col = termAnnoArg[2]),
-          by = byGo
-        )
+        # textbox annotations
+        if (length(keep_id) > 0) {
+          align_to2 <- align_to2[keep_id]
+          term.list <- term.list[keep_id]
+
+          textbox_args <- list(
+            align_to = align_to2,
+            text = term.list,
+            word_wrap = wordWrap,
+            add_new_line = addNewLine,
+            side = annoTermMside,
+            background_gp = grid::gpar(fill = termAnnoArg[1],
+                                       col = termAnnoArg[2]),
+            by = byGo
+          )
+          # max_width is passed through ... to ComplexHeatmap::textbox_grob()
+          if (!is.null(termAnnoWidth)) {
+            textbox_args$max_width <- termAnnoWidth
+          }
+
+          textbox <- do.call(ComplexHeatmap::anno_textbox, textbox_args)
+        } else {
+          textbox <- NULL
+        }
 
         # final row annotation
         # if(lineSide == "right"){
@@ -1208,6 +1235,7 @@ visCluster <- function(object = NULL,
         # }
 
         # GO bar anno function
+        baranno <- NULL
         if (ncol(termanno) - 2 > 2) {
           anno_gobar <- function(data = NULL,
                                  barWidth = 0.1,
@@ -1215,13 +1243,13 @@ visCluster <- function(object = NULL,
                                  align_to = NULL,
                                  panelArg = panelArg,
                                  ...) {
-            # process data
-            if (ncol(data) - 2 == 3) {
-              data <- data|>
-                dplyr::mutate(bary = -log10(pval))
-            } else {
+            # process data (issue #175): ratio if supplied, else -log10(pval)
+            if ("ratio" %in% colnames(data)) {
               data <- data|>
                 dplyr::mutate(bary = ratio)
+            } else {
+              data <- data|>
+                dplyr::mutate(bary = -log10(pval))
             }
 
             ComplexHeatmap::anno_zoom(
@@ -1241,6 +1269,13 @@ visCluster <- function(object = NULL,
                 tmp <- data|>
                   dplyr::filter(id == nm)
                 # |>dplyr::arrange(bary)
+
+                # skip clusters without enriched terms (issue #175), otherwise
+                # grid.segments() receives zero-length unit vectors
+                if (nrow(tmp) == 0) {
+                  grid::popViewport()
+                  return(invisible(NULL))
+                }
 
                 # bar grobs
                 # grid::grid.rect(x = rep(0,nrow(tmp)),
@@ -1305,9 +1340,7 @@ visCluster <- function(object = NULL,
         # ======================================================================
         # whether add bar annotation
         # ======================================================================
-        if (addBar == TRUE) {
-          baranno
-        } else {
+        if (!isTRUE(addBar)) {
           baranno <- NULL
         }
       } else {
@@ -1400,23 +1433,45 @@ visCluster <- function(object = NULL,
 
           term.list <- term.list[subgroupAnno]
         } else {
-          align_to2 <- subgroup
-          term.list <- term.list
+          align_to2 <- split(seq_along(subgroup), subgroup)
         }
 
+        # Only clusters with enriched terms are passed to anno_textbox()
+        # (issue #175), see the GO block above for details.
+        if (length(intersect(names(align_to2), names(term.list))) == 0) {
+          cand <- paste0("C", names(term.list))
+          if (length(cand) > 0 && all(cand %in% names(align_to2))) {
+            names(term.list) <- cand
+          }
+        }
+        keep_id <- intersect(names(align_to2), names(term.list))
+
         # anno_textbox
-        textbox.kegg <- ComplexHeatmap::anno_textbox(
-          align_to2,
-          term.list,
-          word_wrap  = wordWrap,
-          add_new_line  = addNewLine,
-          side = annoKeggMside,
-          background_gp = grid::gpar(fill = keggAnnoArg[1],
-                                     col = keggAnnoArg[2]),
-          by = byKegg
-        )
+        if (length(keep_id) > 0) {
+          align_to2 <- align_to2[keep_id]
+          term.list <- term.list[keep_id]
+
+          textbox_args <- list(
+            align_to = align_to2,
+            text = term.list,
+            word_wrap = wordWrap,
+            add_new_line = addNewLine,
+            side = annoKeggMside,
+            background_gp = grid::gpar(fill = keggAnnoArg[1],
+                                       col = keggAnnoArg[2]),
+            by = byKegg
+          )
+          if (!is.null(keggAnnoWidth)) {
+            textbox_args$max_width <- keggAnnoWidth
+          }
+
+          textbox.kegg <- do.call(ComplexHeatmap::anno_textbox, textbox_args)
+        } else {
+          textbox.kegg <- NULL
+        }
 
         # GO bar anno function
+        baranno.kegg <- NULL
         if (ncol(termanno) - 2 > 2) {
           anno_keggbar <- function(data = NULL,
                                    barWidth = 0.1,
@@ -1424,13 +1479,13 @@ visCluster <- function(object = NULL,
                                    align_to = NULL,
                                    panelArg = panelArg,
                                    ...) {
-            # process data
-            if (ncol(data) - 2 == 3) {
-              data <- data|>
-                dplyr::mutate(bary = -log10(pval))
-            } else {
+            # process data (issue #175): ratio if supplied, else -log10(pval)
+            if ("ratio" %in% colnames(data)) {
               data <- data|>
                 dplyr::mutate(bary = ratio)
+            } else {
+              data <- data|>
+                dplyr::mutate(bary = -log10(pval))
             }
 
             ComplexHeatmap::anno_zoom(
@@ -1450,6 +1505,13 @@ visCluster <- function(object = NULL,
                 tmp <- data|>
                   dplyr::filter(id == nm)
                 # |>dplyr::arrange(bary)
+
+                # skip clusters without enriched terms (issue #175), otherwise
+                # grid.segments() receives zero-length unit vectors
+                if (nrow(tmp) == 0) {
+                  grid::popViewport()
+                  return(invisible(NULL))
+                }
 
                 # bar grobs
                 grid::grid.segments(
@@ -1507,9 +1569,7 @@ visCluster <- function(object = NULL,
         # ======================================================================
         # whether add bar annotation
         # ======================================================================
-        if (addKeggBar == TRUE) {
-          baranno.kegg
-        } else {
+        if (!isTRUE(addKeggBar)) {
           baranno.kegg <- NULL
         }
       } else {

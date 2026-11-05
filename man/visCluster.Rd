@@ -26,6 +26,7 @@ visCluster(
   annoTermData = NULL,
   annoTermMside = "right",
   termAnnoArg = c("grey95", "grey50"),
+  termAnnoWidth = NULL,
   addBar = FALSE,
   barWidth = 8,
   textbarPos = c(0.8, 0.8),
@@ -35,6 +36,7 @@ visCluster(
   annoKeggData = NULL,
   annoKeggMside = "right",
   keggAnnoArg = c("grey95", "grey50"),
+  keggAnnoWidth = NULL,
   addKeggBar = FALSE,
   keggCol = NULL,
   keggSize = NULL,
@@ -124,6 +126,10 @@ panel size,gap,width,fill and col, default c(2,0.25,4,"grey90",NA).}
 are fill and col,
 default c("grey95","grey50").}
 
+\item{termAnnoWidth}{maximum width of the GO term text box. Supply a
+\code{grid::unit()} object (e.g. \code{grid::unit(16, "cm")}) to enable word
+wrapping of long terms, or NULL (default) for automatic width.}
+
 \item{addBar}{whether add bar plot for GO enrichment, default FALSE.}
 
 \item{barWidth}{the GO enrichment bar width, default 8.}
@@ -145,6 +151,9 @@ default "anno_link".}
 \item{keggAnnoArg}{the settings for KEGG term panel annotations which are
 fill and col,
 default c("grey95","grey50").}
+
+\item{keggAnnoWidth}{maximum width of the KEGG term text box, same format as
+\code{termAnnoWidth}, default NULL.}
 
 \item{addKeggBar}{whether add bar plot for KEGG enrichment, default FALSE.}
 
@@ -228,7 +237,7 @@ annotations, default NULL.}
 
 \item{rowAnnotationObj}{Row annotation for heatmap, it is a
 \code{ComplexHeatmap::rowAnnotation()} object
-when "markGenesSide" or ”lineSide“ is "right". Otherwise is a list of
+when "markGenesSide" or "lineSide" is "right". Otherwise is a list of
 named vectors.}
 
 \item{...}{othe aruguments passed by Heatmap fuction.}
